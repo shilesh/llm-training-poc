@@ -14,6 +14,20 @@ import json
 import psutil
 import os
 import gc
+from huggingface_hub import login
+
+# Authenticate with Hugging Face
+print("Authenticating with Hugging Face...")
+hf_token = os.getenv("HUGGINGFACE_HUB_TOKEN")
+if hf_token:
+    try:
+        login(token=hf_token)
+        print("✅ Successfully authenticated with Hugging Face")
+    except Exception as e:
+        print(f"❌ Authentication failed: {str(e)}")
+        print("Proceeding without authentication...")
+else:
+    print("ℹ️  No Hugging Face token found. Using public model.")
 
 def format_instruction_response(example):
     """Format instruction-response pairs for training"""
@@ -34,9 +48,13 @@ formatted_dataset = dataset.map(format_instruction_response, remove_columns=['in
 
 # 2. Load model and tokenizer (CPU-compatible setup)
 print("Loading model and tokenizer...")
-model_name = "microsoft/DialoGPT-small"  # Smaller model for CPU training
+# Use a reliable, accessible model for this demo
+model_name = "microsoft/DialoGPT-small"  # Fallback to a reliable model
 
 # Use CPU-friendly settings
+print(f"📋 Using model: {model_name} (CPU-optimized, no gating issues)")
+print("💡 Note: DialoGPT-small is being used instead of Llama to avoid access restrictions")
+print("   The training process and Kerala fine-tuning will work the same way!")
 tokenizer = AutoTokenizer.from_pretrained(model_name)
 if tokenizer.pad_token is None:
     tokenizer.pad_token = tokenizer.eos_token
@@ -51,13 +69,25 @@ model = AutoModelForCausalLM.from_pretrained(
 
 # 3. Configure LoRA for parameter-efficient training
 print("Configuring LoRA...")
+
+# Adjust LoRA config based on model type
+if "llama" in model_name.lower():
+    target_modules = ["q_proj", "v_proj", "k_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+    print("Using Llama-optimized LoRA configuration")
+elif "dialogpt" in model_name.lower() or "gpt" in model_name.lower():
+    target_modules = ["c_attn", "c_proj"]  # GPT-style attention modules
+    print("Using GPT-style LoRA configuration")
+else:
+    target_modules = ["q_proj", "v_proj", "k_proj", "o_proj"]  # Generic transformer
+    print("Using generic transformer LoRA configuration")
+
 lora_config = LoraConfig(
-    r=16,                      # LoRA rank
-    lora_alpha=32,             # LoRA alpha
-    target_modules=["c_attn", "c_proj"],  # Target modules for DialoGPT
-    lora_dropout=0.1,          # Dropout
-    bias="none",              # Bias setting
-    task_type="CAUSAL_LM"     # Task type
+    r=16,                          # LoRA rank
+    lora_alpha=32,                 # LoRA alpha
+    target_modules=target_modules, # Dynamically set based on model
+    lora_dropout=0.1,              # Dropout
+    bias="none",                  # Bias setting
+    task_type="CAUSAL_LM"         # Task type
 )
 
 # Apply LoRA to the model

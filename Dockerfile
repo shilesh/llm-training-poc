@@ -16,7 +16,12 @@ RUN pip install --no-cache-dir \
     peft \
     accelerate \
     trl \
-    psutil
+    psutil \
+    huggingface_hub
+
+# Accept Hugging Face token as build argument
+ARG HUGGINGFACE_TOKEN
+ENV HUGGINGFACE_HUB_TOKEN=$HUGGINGFACE_TOKEN
 
 # Set working directory
 WORKDIR /workspace

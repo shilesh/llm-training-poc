@@ -128,11 +128,234 @@ The training data follows an instruction-response format:
 ## 📈 Expected Outputs
 
 After successful training:
-- LoRA adapter weights in `models/kerala-lora-adapters/`
+- LoRA adapter weights in `models/kerala-lora/`
 - Training logs and checkpoints in `models/kerala-lora/`
 - Tokenizer configuration files
-- Significantly faster training completion (thanks to Unsloth)
+- Significantly faster training completion (thanks to CPU optimization)
 
-## Run
-- podman build -t pai3-training-cpu . 
-- podman run --rm -v $(pwd):/workspace --memory=10g localhost/pai3-training-cpu python train.py
+## 🧪 Testing the Trained Model
+
+### Method 1: Basic Testing
+```bash
+# Run basic interactive testing session
+podman run --rm \
+  -v $(pwd):/workspace \
+  --env-file .env \
+  --memory=10g \
+  localhost/pai3-training-cpu python test_model.py
+```
+
+### Method 2: Advanced Testing & Diagnostics
+```bash
+# Run comprehensive testing with parameter analysis
+podman run --rm \
+  -v $(pwd):/workspace \
+  --env-file .env \
+  --memory=10g \
+  localhost/pai3-training-cpu python advanced_test.py
+```
+
+**Advanced testing includes:**
+- Test different generation parameters (temperature, top_p, etc.)
+- Analyze your training data patterns
+- Try various input formats
+- Diagnose model configuration
+- Provide improvement recommendations
+
+### Method 3: Enhanced Training (If Performance is Poor)
+If your model responses are not satisfactory, try enhanced training:
+
+```bash
+# Run enhanced training with better parameters
+podman run --rm \
+  -v $(pwd):/workspace \
+  --env-file .env \
+  --memory=10g \
+  localhost/pai3-training-cpu python train_enhanced.py
+```
+
+**Enhanced training features:**
+- Higher LoRA rank (32 vs 16) for better capacity
+- More training epochs (10 vs 2)
+- Data augmentation with multiple formats
+- Improved learning rate scheduling
+- Better gradient accumulation
+
+### Method 4: Testing Different Generation Parameters
+```bash
+# Test specific aspects
+podman run --rm \
+  -v $(pwd):/workspace \
+  --env-file .env \
+  --memory=10g \
+  localhost/pai3-training-cpu python -c "
+from test_model import load_model, generate_response
+model, tokenizer = load_model()
+
+# Test with different parameters
+questions = [
+    'Who was the first Chief Minister of Kerala?',
+    'When was Kerala state formed?',
+    'What are the major rivers in Kerala?'
+]
+
+for q in questions:
+    print(f'Q: {q}')
+    # Conservative generation
+    resp1 = generate_response(model, tokenizer, q, temperature=0.3)
+    print(f'Conservative: {resp1}')
+    
+    # Creative generation  
+    resp2 = generate_response(model, tokenizer, q, temperature=0.9)
+    print(f'Creative: {resp2}')
+    print()
+"
+```
+
+### Performance Analysis
+
+**Expected Results:**
+- ✅ Basic model: May give generic responses initially
+- 🎯 Enhanced model: Should show improved Kerala-specific knowledge
+- 📊 Advanced testing: Provides detailed performance metrics
+
+**Common Issues & Solutions:**
+- **Generic responses**: Increase training epochs or use enhanced training
+- **Empty responses**: Try different generation parameters
+- **Off-topic responses**: Add more diverse training data
+- **Inconsistent results**: Test with different temperature/sampling settings
+
+### Method 5: Quick Command Line Test
+```bash
+# Test with single question
+podman run --rm \
+  -v $(pwd):/workspace \
+  --env-file .env \
+  --memory=10g \
+  localhost/pai3-training-cpu python -c "
+from transformers import AutoTokenizer, AutoModelForCausalLM
+from peft import PeftModel
+import torch
+
+# Load base model and LoRA adapter
+model = AutoModelForCausalLM.from_pretrained('microsoft/DialoGPT-small')
+tokenizer = AutoTokenizer.from_pretrained('microsoft/DialoGPT-small')
+tokenizer.pad_token = tokenizer.eos_token
+model = PeftModel.from_pretrained(model, './models/kerala-lora')
+
+# Test Kerala knowledge
+prompt = '### Instruction:\nTell me about Kerala.\n\n### Response:\n'
+inputs = tokenizer(prompt, return_tensors='pt')
+outputs = model.generate(**inputs, max_new_tokens=100, temperature=0.7)
+print(tokenizer.decode(outputs[0], skip_special_tokens=True))
+"
+```
+
+### Method 2: Dedicated Test Script
+```bash
+# Run comprehensive tests
+podman run --rm \
+  -v $(pwd):/workspace \
+  --env-file .env \
+  --memory=10g \
+  localhost/pai3-training-cpu python test_model.py
+
+# Interactive testing mode
+podman run --rm -it \
+  -v $(pwd):/workspace \
+  --env-file .env \
+  --memory=10g \
+  localhost/pai3-training-cpu python test_model.py --interactive
+
+# Custom parameters
+podman run --rm \
+  -v $(pwd):/workspace \
+  --env-file .env \
+  --memory=10g \
+  localhost/pai3-training-cpu python test_model.py --temperature 0.9 --max-tokens 200
+```
+
+### Method 3: Batch Testing with Custom Questions
+Save your questions in `test_questions.txt`:
+```
+Who was the first Chief Minister of Kerala?
+When was Kerala formed?
+What is Kerala famous for?
+```
+
+Then run:
+```bash
+podman run --rm \
+  -v $(pwd):/workspace \
+  --env-file .env \
+  --memory=10g \
+  localhost/pai3-training-cpu python -c "
+from transformers import AutoTokenizer, AutoModelForCausalLM
+from peft import PeftModel
+
+# Load model
+model = AutoModelForCausalLM.from_pretrained('microsoft/DialoGPT-small')
+tokenizer = AutoTokenizer.from_pretrained('microsoft/DialoGPT-small')
+tokenizer.pad_token = tokenizer.eos_token
+model = PeftModel.from_pretrained(model, './models/kerala-lora')
+
+# Test questions from file
+with open('test_questions.txt', 'r') as f:
+    for i, question in enumerate(f.readlines(), 1):
+        question = question.strip()
+        if question:
+            prompt = f'### Instruction:\n{question}\n\n### Response:\n'
+            inputs = tokenizer(prompt, return_tensors='pt')
+            outputs = model.generate(**inputs, max_new_tokens=150, temperature=0.7)
+            response = tokenizer.decode(outputs[0], skip_special_tokens=True)
+            print(f'{i}. Q: {question}')
+            print(f'   A: {response.split(\"### Response:\")[-1].strip()}')
+            print()
+"
+```
+
+## 🚀 Quick Start Commands
+
+### 1. Setup Environment
+```bash
+# Copy the example and add your token
+cp .env.example .env
+# Edit .env and replace with your actual HF token: HUGGINGFACE_HUB_TOKEN=hf_your_token_here
+
+# Build container
+podman build --build-arg HUGGINGFACE_TOKEN=<your_hf_token_here> -t pai3-training-cpu .
+```
+
+### 2. Run Training
+```bash
+podman run --rm \
+  -v $(pwd):/workspace \
+  --env-file .env \
+  --memory=10g \
+  localhost/pai3-training-cpu python train.py
+```
+
+### 3. Test Authentication (Optional)
+```bash
+podman run --rm \
+  --env-file .env \
+  localhost/pai3-training-cpu \
+  python -c "from huggingface_hub import login; import os; login(token=os.getenv('HUGGINGFACE_HUB_TOKEN')); print('✅ Authentication successful')"
+```
+
+### 4. Test Trained Model
+```bash
+# Quick test
+podman run --rm \
+  -v $(pwd):/workspace \
+  --env-file .env \
+  --memory=10g \
+  localhost/pai3-training-cpu python test_model.py
+
+# Interactive test
+podman run --rm -it \
+  -v $(pwd):/workspace \
+  --env-file .env \
+  --memory=10g \
+  localhost/pai3-training-cpu python test_model.py --interactive
+```
