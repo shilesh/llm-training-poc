@@ -124,14 +124,14 @@ def create_enhanced_lora_config():
         lora_alpha=64,  # Increased alpha for stronger adaptation
         lora_dropout=0.1,
         bias="none",
-        target_modules=["c_attn", "c_proj", "c_fc"],  # DialoGPT-specific modules
+        target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],  # Llama2-specific modules
         modules_to_save=None,
     )
 
 def create_enhanced_training_args():
     """Create enhanced training arguments"""
     return TrainingArguments(
-        output_dir="./models/kerala-lora-enhanced",
+        output_dir="./models/kerala-llama2-enhanced",
         per_device_train_batch_size=1,  # Small batch for CPU
         gradient_accumulation_steps=4,  # Accumulate gradients for effective batch size of 4
         learning_rate=5e-4,  # Higher learning rate for better adaptation
@@ -177,8 +177,9 @@ def main():
     
     # Model selection with fallback
     model_options = [
-        "microsoft/DialoGPT-medium",  # Try medium first (better than small)
-        "microsoft/DialoGPT-small",   # Fallback to small
+        "meta-llama/Llama-2-7b-hf",    # Primary: Llama2 7B (requires HF authentication)
+        "microsoft/DialoGPT-medium",   # Fallback: DialoGPT medium
+        "microsoft/DialoGPT-small",    # Final fallback: DialoGPT small
     ]
     
     model, tokenizer = None, None

@@ -9,7 +9,8 @@ import json
 import torch
 from transformers import (
     AutoModelForCausalLM, AutoTokenizer, 
-    TrainingArguments, Trainer, DataCollatorForLanguageModeling
+    TrainingArguments, Trainer, DataCollatorForLanguageModeling,
+    BitsAndBytesConfig
 )
 from peft import LoraConfig, get_peft_model, TaskType
 from datasets import Dataset
@@ -22,7 +23,7 @@ def check_authentication():
         
         # Try to get token from environment
         token = os.getenv('HUGGING_FACE_HUB_TOKEN') or os.getenv('HF_TOKEN')
-        
+        print(f"🔐 Checking Hugging Face authentication... {'Found token' if token else 'No token found'}")
         if token:
             login(token=token, add_to_git_credential=True)
             try:
@@ -90,30 +91,40 @@ def load_and_process_data(tokenizer):
     return tokenized_dataset
 
 def setup_model_and_tokenizer():
-    """Setup model and tokenizer"""
-    print("🤖 Loading model: microsoft/DialoGPT-small")
+    """Setup Llama-2-7b-hf model and tokenizer with memory optimization"""
+    
+    model_name = "meta-llama/Llama-2-7b-hf"
+    print(f"🤖 Loading model: {model_name}")
     
     # Load tokenizer
-    tokenizer = AutoTokenizer.from_pretrained("microsoft/DialoGPT-small")
-    
-    # Set padding token
+    tokenizer = AutoTokenizer.from_pretrained(model_name)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
     
-    # Load model
+    # Load model with aggressive memory optimization
     model = AutoModelForCausalLM.from_pretrained(
-        "microsoft/DialoGPT-small",
-        torch_dtype=torch.float32,
-        device_map=None,
-        trust_remote_code=True
+        model_name,
+        torch_dtype=torch.float16,  # Use half precision
+        device_map={"": "cpu"},     # Force everything to CPU
+        trust_remote_code=True,
+        low_cpu_mem_usage=True,     # Use sequential loading
+        offload_folder="./temp_offload",  # Disk offloading
+        max_memory={0: "8GB", "cpu": "8GB"}  # Limit memory usage
     )
+    
+    # Target modules for Llama architecture
+    target_modules = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
     
     # Resize token embeddings
     model.resize_token_embeddings(len(tokenizer))
     
-    return model, tokenizer
+    print(f"✅ Successfully loaded: {model_name}")
+    print(f"   • Model parameters: ~{model.num_parameters() / 1e6:.1f}M")
+    print(f"   • Target modules: {target_modules}")
+    
+    return model, tokenizer, target_modules, model_name
 
-def create_enhanced_lora_config():
+def create_enhanced_lora_config(target_modules):
     """Create enhanced LoRA configuration"""
     return LoraConfig(
         task_type=TaskType.CAUSAL_LM,
@@ -121,14 +132,22 @@ def create_enhanced_lora_config():
         lora_alpha=64,  # Higher alpha for stronger adaptation
         lora_dropout=0.1,
         bias="none",
-        target_modules=["c_attn", "c_proj", "c_fc"],
+        target_modules=target_modules,
         modules_to_save=None,
     )
 
-def create_training_args():
+def create_training_args(model_name):
     """Create training arguments"""
+    # Create model-specific output directory
+    if "Llama" in model_name:
+        output_dir = "./models/kerala-llama2-enhanced"
+    elif "medium" in model_name:
+        output_dir = "./models/kerala-medium-enhanced"
+    else:
+        output_dir = "./models/kerala-small-enhanced"
+        
     return TrainingArguments(
-        output_dir="./models/kerala-lora-enhanced",
+        output_dir=output_dir,
         per_device_train_batch_size=1,
         gradient_accumulation_steps=4,
         learning_rate=5e-4,
@@ -164,13 +183,13 @@ def main():
     print(f"💾 System Memory: {memory.percent:.1f}% used")
     
     # Setup model and tokenizer
-    model, tokenizer = setup_model_and_tokenizer()
+    model, tokenizer, target_modules, model_name = setup_model_and_tokenizer()
     
     # Load and process data
     dataset = load_and_process_data(tokenizer)
     
     # Setup enhanced LoRA
-    lora_config = create_enhanced_lora_config()
+    lora_config = create_enhanced_lora_config(target_modules)
     model = get_peft_model(model, lora_config)
     
     # Print trainable parameters
@@ -185,12 +204,12 @@ def main():
     data_collator = DataCollatorForLanguageModeling(
         tokenizer=tokenizer,
         mlm=False,
-        return_tensors="pt",
+        return_tensors="pt",  
         pad_to_multiple_of=8,
     )
     
     # Create training arguments
-    training_args = create_training_args()
+    training_args = create_training_args(model_name)
     
     # Initialize trainer
     trainer = Trainer(

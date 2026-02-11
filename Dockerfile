@@ -17,7 +17,8 @@ RUN pip install --no-cache-dir \
     accelerate \
     trl \
     psutil \
-    huggingface_hub
+    huggingface_hub \
+    "bitsandbytes>=0.46.1"
 
 # Accept Hugging Face token as build argument
 ARG HUGGINGFACE_TOKEN
